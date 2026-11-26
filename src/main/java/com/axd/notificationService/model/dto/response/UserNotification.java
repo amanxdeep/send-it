@@ -1,11 +1,13 @@
 package com.axd.notificationService.model.dto.response;
 
-import com.axd.notificationService.model.entity.NotificationLog;
 import lombok.AllArgsConstructor;
+import lombok.Data;
 
 import java.util.List;
 
+@Data
 @AllArgsConstructor
 public class UserNotification {
-    private List<NotificationLog> notifications;
+    private Long userId;
+    private List<UserNotificationItem> notifications;
 }

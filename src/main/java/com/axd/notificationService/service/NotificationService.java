@@ -10,6 +10,7 @@ import com.axd.notificationService.model.dto.response.NotificationResponse;
 import com.axd.notificationService.model.dto.response.NotificationSendResult;
 import com.axd.notificationService.model.dto.response.NotificationStatus;
 import com.axd.notificationService.model.dto.response.UserNotification;
+import com.axd.notificationService.model.dto.response.UserNotificationItem;
 import com.axd.notificationService.model.entity.NotificationLog;
 
 import com.axd.notificationService.repository.NotificationLogRepository;
@@ -88,8 +89,21 @@ public class NotificationService {
      * Retrieve user’s recent notifications from DB.
      */
     public UserNotification getUserNotifications(Long userId) {
-        List<NotificationLog> notificationLogs = notificationLogRepository.findByUserId(userId);
-        return new UserNotification(notificationLogs);
+        List<UserNotificationItem> notifications = notificationLogRepository.findByUserId(userId).stream()
+                .map(this::toUserNotificationItem)
+                .toList();
+        return new UserNotification(userId, notifications);
+    }
+
+    private UserNotificationItem toUserNotificationItem(NotificationLog log) {
+        return new UserNotificationItem(
+                log.getId(),
+                log.getNotificationId(),
+                log.getChannel(),
+                log.getProvider(),
+                log.getState(),
+                log.getCreatedAt()
+        );
     }
 
     /**
