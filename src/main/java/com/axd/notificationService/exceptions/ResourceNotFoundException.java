@@ -1,17 +1,15 @@
 package com.axd.notificationService.exceptions;
 
-import lombok.Data;
-
-@Data
 public class ResourceNotFoundException extends RuntimeException implements AbstractException {
 
-    Integer statusCode ;
+    private final int statusCode;
 
-    public  ResourceNotFoundException(String message){
+    public ResourceNotFoundException(String message) {
         super(message);
+        this.statusCode = 404;
     }
 
-    public   ResourceNotFoundException(String message , Integer statusCode){
+    public ResourceNotFoundException(String message, int statusCode) {
         super(message);
         this.statusCode = statusCode;
     }

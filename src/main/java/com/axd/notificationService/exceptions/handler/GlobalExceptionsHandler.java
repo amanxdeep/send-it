@@ -21,9 +21,7 @@ public class GlobalExceptionsHandler {
     public ResponseEntity<GenericResponse<Object>> handleValidationException(ValidationException ex) {
         log.warn("Validation exception: {}", ex.getMessage());
         
-        HttpStatus status = ex.getStatusCode() != 0
-                ? HttpStatus.valueOf(ex.getStatusCode()) 
-                : HttpStatus.BAD_REQUEST;
+        HttpStatus status = HttpStatus.valueOf(ex.getStatusCode());
         
         return buildErrorResponse(status, ex.getMessage());
     }
@@ -35,9 +33,7 @@ public class GlobalExceptionsHandler {
     public ResponseEntity<GenericResponse<Object>> handleResourceNotFoundException(ResourceNotFoundException ex) {
         log.warn("Resource not found: {}", ex.getMessage());
         
-        HttpStatus status = ex.getStatusCode() != 0
-                ? HttpStatus.valueOf(ex.getStatusCode()) 
-                : HttpStatus.NOT_FOUND;
+        HttpStatus status = HttpStatus.valueOf(ex.getStatusCode());
         
         return buildErrorResponse(status, ex.getMessage());
     }

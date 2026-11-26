@@ -1,20 +1,17 @@
 package com.axd.notificationService.exceptions;
 
-import lombok.Data;
+public class ValidationException extends RuntimeException implements AbstractException {
 
-@Data
-public class ValidationException extends RuntimeException implements AbstractException{
+    private final int statusCode;
 
-    Integer statusCode;
-    String message;
-
-    public  ValidationException(String message ,  Integer statusCode){
+    public ValidationException(String message, int statusCode) {
         super(message);
         this.statusCode = statusCode;
     }
 
-    public  ValidationException(String message){
+    public ValidationException(String message) {
         super(message);
+        this.statusCode = 400;
     }
 
     @Override

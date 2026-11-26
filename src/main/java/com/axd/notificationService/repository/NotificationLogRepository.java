@@ -11,6 +11,7 @@ import java.util.Optional;
 public interface NotificationLogRepository extends JpaRepository<NotificationLog, Long> {
     List<NotificationLog> findByUserId(Long userId);
     Optional<NotificationLog> findByRequestId(String requestId);
+    Optional<NotificationLog> findByNotificationId(String notificationId);
     List<NotificationLog> findByType(String type);
     List<NotificationLog> findByState(String state);
     List<NotificationLog> findByChannel(String channel);

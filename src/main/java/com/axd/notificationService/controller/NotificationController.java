@@ -43,7 +43,7 @@ public class NotificationController {
      * Check the delivery status of a specific notification.
      */
     @GetMapping(ControllerConstants.STATUS_NOTIFICATION_ID)
-    public GenericResponse<NotificationStatus> getStatus(@PathVariable Long notificationId) {
+    public GenericResponse<NotificationStatus> getStatus(@PathVariable String notificationId) {
         return GenericResponse.buildSuccess(notificationService.getNotificationStatus(notificationId));
     }
 }

@@ -3,6 +3,7 @@ package com.axd.notificationService.service;
 import com.axd.notificationService.channel.NotificationChannelService;
 import com.axd.notificationService.enums.NotificationChannel;
 import com.axd.notificationService.enums.NotificationRequestStatus;
+import com.axd.notificationService.exceptions.ResourceNotFoundException;
 import com.axd.notificationService.exceptions.ValidationException;
 import com.axd.notificationService.factory.ChannelFactory;
 import com.axd.notificationService.model.dto.request.NotificationRequest;
@@ -109,15 +110,11 @@ public class NotificationService {
     /**
      * Retrieve specific notification status.
      */
-    public NotificationStatus getNotificationStatus(Long id) {
-        Optional<NotificationLog> notificationLogOptional = notificationLogRepository.findById(id);
-        String status;
-        if (notificationLogOptional.isPresent()) {
-            status = notificationLogOptional.get().getState();
-        } else {
-            status = "NOT_FOUND";
-        }
-        return new NotificationStatus(status);
+    public NotificationStatus getNotificationStatus(String notificationId) {
+        NotificationLog notificationLog = notificationLogRepository.findByNotificationId(notificationId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Notification with notificationId " + notificationId + " does not exist"));
+        return new NotificationStatus(notificationLog.getState());
     }
 
     private boolean loggableEvent(NotificationSendResult result) {
