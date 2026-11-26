@@ -9,11 +9,13 @@ import java.util.Map;
 @Data
 @AllArgsConstructor
 public class NotificationRequest {
-    private String requestId;
-    private Long userId;
-    private NotificationType type;
-    private NotificationChannel channel;
-    private Map<String, Object> data;
+    private String requestId;           // Idempotency key
+    // Idempotency key is a unique identifier for a notification request to ensure that the notification is not sent multiple times
+    private Long userId;                // Target user: The user ID to receive the notification
+    private NotificationType type;      // TEMPLATE_BASED or DIRECT_CONTENT: The type of notification to send
+    private NotificationChannel channel; // EMAIL, SMS, WHATSAPP
+    private Map<String, Object> data;   // Dynamic content/template data: The data to be used in the notification template
+
 
 
 }

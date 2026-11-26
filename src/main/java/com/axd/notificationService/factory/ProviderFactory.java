@@ -27,8 +27,8 @@ public class ProviderFactory {
         notificationChannelProviderMap.put(NotificationChannel.EMAIL, emailProviderMap);
 
         Map<NotificationProvider, NotificationProviderService> smsProviderMap = new HashMap<>();
-        smsProviderMap.put(NotificationProvider.AWS_SES, awsSmsProviderService);
-        smsProviderMap.put(NotificationProvider.TWILIO_WHATSAPP, twilioSmsProviderService);
+        smsProviderMap.put(NotificationProvider.AWS_SNS, awsSmsProviderService);
+        smsProviderMap.put(NotificationProvider.TWILIO_SMS, twilioSmsProviderService);
         notificationChannelProviderMap.put(NotificationChannel.SMS, smsProviderMap);
 
         Map<NotificationProvider, NotificationProviderService> whatsAppProviderMap = new HashMap<>();

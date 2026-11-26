@@ -7,6 +7,6 @@ import lombok.Data;
 @AllArgsConstructor
 public class NotificationResponse {
 
-    private String id;
-    private String status;
+    private String id;      // Generated notification UUID
+    private String status;  // SUCCESS, FAILURE, PENDING
 }
