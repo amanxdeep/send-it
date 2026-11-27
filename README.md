@@ -1,10 +1,10 @@
 # 📬 Notification Service
 
-A robust, enterprise-grade multi-channel notification microservice built with Spring Boot that enables seamless sending of notifications across Email, SMS, and WhatsApp platforms.
+A Spring Boot service that sends direct notifications through Email, SMS, and WhatsApp providers.
 
 ## 🎯 Overview
 
-The Notification Service is a production-ready microservice designed to handle notification delivery across multiple channels with high reliability and scalability. It provides a unified REST API for sending notifications through different providers while featuring intelligent provider selection, automatic fallback mechanisms, request deduplication, and comprehensive notification tracking.
+The service exposes a REST API for synchronous notification sending, status lookup, and user history. Providers are selected from ranked database configuration; only SMS currently has a second registered provider. Request deduplication is a sequential lookup only: there is no database uniqueness constraint or concurrency-safe claim. Successful sends are logged; failed sends are not persisted.
 
 **Project Metadata:**
 - **Group ID:** `com.axd`
@@ -19,17 +19,19 @@ The Notification Service is a production-ready microservice designed to handle n
 ## ✨ Key Features
 
 ### 📤 Multi-Channel Support
-- **Email Channel:** AWS SES, Postmark
+- **Email Channel:** AWS SES
 - **SMS Channel:** Twilio, AWS SNS
-- **WhatsApp Channel:** Twilio (Rich media & interactive templates)
+- **WhatsApp Channel:** Twilio text messages
+
+`POSTMARK` exists in the provider enum but has no registered implementation.
 
 ### 🚀 Core Capabilities
 - **Direct Content Delivery:** Send custom messages with full control over content
-- **Request Deduplication:** Prevent duplicate sends using unique `requestId`
-- **Intelligent Provider Selection:** Automatic ranking and provider selection with fallback mechanisms
-- **Notification History:** Complete audit trail of all sent notifications
+- **Request Deduplication:** Checks for an existing successful log by `requestId`; not database-unique or safe against concurrent duplicate requests
+- **Provider Selection:** Ranked configuration and fallback; only SMS has more than one registered provider
+- **Notification History:** Retrieves persisted successful sends; provider failures are not persisted
 - **User Notification Tracking:** Query notifications by user ID
-- **Status Retrieval:** Real-time notification delivery status
+- **Status Retrieval:** Retrieves the stored result of the provider send call; it is not a delivery receipt
 
 ### 🏗️ Architecture & Design Patterns
 - **Factory Pattern:** ChannelFactory and ProviderFactory for extensible channel/provider creation
@@ -58,10 +60,9 @@ Before working with this project, ensure you have the following installed:
 - **MySQL 8.0+** - [Download MySQL](https://dev.mysql.com/downloads/mysql/)
 - **Git** - For version control
 
-### Third-Party Credentials (Optional)
+### Required Configuration
 - **AWS Account** - For SES and SNS services
 - **Twilio Account** - For SMS and WhatsApp
-- **Postmark Account** - For alternative email service
 
 ---
 
@@ -70,38 +71,34 @@ Before working with this project, ensure you have the following installed:
 ### 1️⃣ Clone the Repository
 
 ```bash
-git clone https://github.com/amanxdeep/notification-service.git
-cd notification-service
+git clone https://github.com/amanxdeep/send-it
+cd send-it
 ```
 
-### 2️⃣ Configure Database Connection
+### 2️⃣ Configure Environment
 
-Edit `src/main/resources/application.properties`:
+Set the variables listed in [`.env.example`](.env.example) in the process environment before starting the application. Spring Boot does not load `.env` files automatically; `.env.example` contains placeholders only.
 
 ```properties
 spring.datasource.url=jdbc:mysql://localhost:3306/notification_db
-spring.datasource.username=root
-spring.datasource.password=yourpassword
+spring.datasource.username=${DB_USERNAME}
+spring.datasource.password=${DB_PASSWORD}
 spring.jpa.hibernate.ddl-auto=update
 spring.jpa.show-sql=false
 ```
 
-### 3️⃣ Configure External Services (Optional)
-
-Add your credentials in `application.properties`:
+Set `AWS_ACCESS_KEY`, `AWS_SECRET_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM_NUMBER`, and `TWILIO_WHATSAPP_FROM_NUMBER` for providers. SMS and WhatsApp sender numbers are separate.
 
 ```properties
-# AWS Configuration
-aws.region=us-east-1
-aws.ses.access-key=YOUR_AWS_KEY
-aws.ses.secret-key=YOUR_AWS_SECRET
+aws.ses.access-key=${AWS_ACCESS_KEY}
+aws.ses.secret-key=${AWS_SECRET_KEY}
+twilio.account-sid=${TWILIO_ACCOUNT_SID}
+twilio.auth-token=${TWILIO_AUTH_TOKEN}
+twilio.sms-from-number=${TWILIO_SMS_FROM_NUMBER}
+twilio.whatsapp-from-number=${TWILIO_WHATSAPP_FROM_NUMBER}
+```
 
-# Twilio Configuration  
-twilio.account-sid=YOUR_ACCOUNT_SID
-twilio.auth-token=YOUR_AUTH_TOKEN
-twilio.phone-number=YOUR_TWILIO_NUMBER
-
-### 4️⃣ Build the Project
+### 3️⃣ Build the Project
 
 ```bash
 mvn clean install
@@ -113,7 +110,7 @@ This will:
 - Run unit tests
 - Generate the executable JAR
 
-### 5️⃣ Run the Application
+### 4️⃣ Run the Application
 
 ```bash
 mvn spring-boot:run
@@ -151,7 +148,7 @@ All endpoints are prefixed with `/notification-service/notifications`
 
 Send a notification via specified channel with direct content.
 
-**Example Request:**
+**Example Request (SMS):**
 ```json
 {
   "requestId": "req-unique-67890",
@@ -159,22 +156,24 @@ Send a notification via specified channel with direct content.
   "type": "DIRECT_CONTENT",
   "channel": "SMS",
   "data": {
-    "phoneNumber": "+1234567890",
+    "receiverPhoneNumber": "+15555550100",
     "message": "Your verification code is: 123456"
   }
 }
 ```
 
-**Response (200 OK):**
+**Response (200 OK):** The response DTO uses `id`, not `notificationId`; the wrapper contains `data` and `error`.
 ```json
 {
-  "success": true,
   "data": {
-    "notificationId": "550e8400-e29b-41d4-a716-446655440000",
+    "id": "550e8400-e29b-41d4-a716-446655440000",
     "status": "SUCCESS"
-  }
+  },
+  "error": null
 }
 ```
+
+If sending fails, the current endpoint still responds with HTTP 200 and a body containing `{"id":null,"status":"FAILURE"}`; failed sends are not saved.
 
 ---
 
@@ -182,33 +181,25 @@ Send a notification via specified channel with direct content.
 
 **GET** `/notifications/user/{userId}`
 
-Fetch all notifications sent to a specific user.
+Fetch persisted successful notifications for a user. This list is currently unpaged.
 
 **Response (200 OK):**
 ```json
 {
-  "success": true,
   "data": {
     "userId": 1,
     "notifications": [
       {
         "id": 1,
         "notificationId": "550e8400-e29b-41d4-a716-446655440000",
-        "channel": "EMAIL",
-        "provider": "AWS_SES",
+        "channel": "SMS",
+        "provider": "TWILIO_SMS",
         "state": "SUCCESS",
         "createdAt": "2026-03-03T10:30:00"
-      },
-      {
-        "id": 2,
-        "notificationId": "660e8401-e29b-41d4-a716-446655440001",
-        "channel": "SMS",
-        "provider": "TWILIO",
-        "state": "PENDING",
-        "createdAt": "2026-03-03T10:35:00"
       }
     ]
-  }
+  },
+  "error": null
 }
 ```
 
@@ -218,15 +209,15 @@ Fetch all notifications sent to a specific user.
 
 **GET** `/notifications/status/{notificationId}`
 
-Check the delivery status of a specific notification.
+Retrieve the stored result for a specific notification. This is not a provider delivery receipt.
 
 **Response (200 OK):**
 ```json
 {
-  "success": true,
   "data": {
     "status": "SUCCESS"
-  }
+  },
+  "error": null
 }
 ```
 
@@ -235,37 +226,15 @@ Check the delivery status of a specific notification.
 ## 🔌 Supported Channels & Providers
 
 ### Email Channel 📧
-- **AWS SES (Simple Email Service)**
-  - Enterprise-grade deliverability
-  - Cost-effective for high volume
-  - Sandbox and production modes
-  - Rank: Primary (1)
-
-- **Postmark**
-  - Developer-friendly API
-  - Excellent delivery support
-  - Real-time issue alerts
-  - Rank: Secondary (2)
+- **AWS SES (Simple Email Service)** — the only registered email provider.
 
 ### SMS Channel 📱
-- **Twilio SMS**
-  - Global SMS delivery
-  - Comprehensive routing
-  - Webhook support for status updates
-  - Rank: Primary (1)
+- **Twilio SMS** — default rank 1.
 
-- **AWS SNS (Simple Notification Service)**
-  - AWS-integrated solution
-  - Multi-channel support
-  - Cost-effective
-  - Rank: Secondary (2)
+- **AWS SNS (Simple Notification Service)** — default rank 2. SMS is the only channel with a second registered provider.
 
 ### WhatsApp Channel 💬
-- **Twilio WhatsApp Business API**
-  - Rich media messaging (images, PDFs)
-  - Interactive message templates
-  - Two-way conversations
-  - Rank: Primary (1)
+- **Twilio WhatsApp** — sends text messages; rich media, interactive templates, and delivery webhooks are not implemented.
 
 ---
 
@@ -343,7 +312,7 @@ notification-service/
 │   │   │   │   ├── ConfigCacheService.java       # Configuration caching
 │   │   │   │   └── ProviderSelectionService.java # Intelligent provider selection
 │   │   │   ├── util/                             # Utility classes
-│   │   │   │   ├── TemplateRenderer.java         # Template variable substitution
+│   │   │   │   ├── TemplateRenderer.java         # Empty; template rendering is not implemented
 │   │   │   │   └── CommonUtils.java              # Common utilities
 │   │   │   ├── constants/                        # Application constants
 │   │   │   │   ├── AppConstants.java
@@ -366,17 +335,17 @@ notification-service/
 ### 🎯 NotificationService
 The core orchestration service that:
 - Processes incoming notification requests
-- Implements request deduplication using unique `requestId` to prevent duplicate sends
+- Checks for an existing log by `requestId` before sending; there is no database UNIQUE constraint, so concurrent duplicates can both be sent
 - Routes requests to appropriate channels using `ChannelFactory`
 - Manages notification status and provides user notification retrieval
-- Handles the complete notification lifecycle
+- Sends synchronously; provider failures are returned but are not persisted
 
 ### 📦 NotificationChannelService Interface
 Abstract contract defining:
 - Interface for all communication channel implementations
 - Three core implementations: `EmailChannelService`, `SmsChannelService`, `WhatsAppChannelService`
 - Delegation to `ProviderSelectionService` for intelligent provider selection
-- Support for direct content delivery (template-based notifications coming in future)
+- Supports direct content delivery; template-based delivery is not implemented
 
 ### 🏭 Factory Pattern Implementation
 **ChannelFactory:**
@@ -390,26 +359,22 @@ Abstract contract defining:
 - Supports provider ranking and enabled/disabled states
 
 ### 🧠 ProviderSelectionService
-Intelligent provider management:
+Provider management:
 - Retrieves cached provider configurations
 - Filters enabled providers for the requested channel
 - Sorts providers by configured rank (priority)
-- Implements fallback mechanism: if primary provider fails, automatically attempts next provider
-- Reduces delivery failures through redundancy
+- Attempts configured providers in rank order after a failed result; only SMS currently has a second registered provider
 
 ### 📊 NotificationLogService
-Comprehensive audit and tracking:
-- Logs all notification attempts with complete metadata
-- Records delivery status (SUCCESS, FAILURE, PENDING)
+- Persists successful notification results with provider metadata
+- Does not persist failed sends or provider-level attempts; PENDING is not created by the current send flow
 - Tracks provider used and provider-specific notification IDs
 - Enables notification history queries and debugging
-- Supports compliance and regulatory requirements
 
 ### 💾 ConfigCacheService
 Performance optimization:
 - Reduces database hits for frequently accessed configuration
-- Automatic cache invalidation strategies
-- Minimizes latency for provider selection decisions
+- Cache refresh replaces the in-memory values; no scheduled or automatic invalidation is configured
 
 ---
 
@@ -513,7 +478,7 @@ graph TB
 ---
 
 ### 2. Notification Sending - Sequence Diagram
-Detailed flow showing the complete request lifecycle including deduplication and provider fallback:
+Successful synchronous request path. Provider failures are returned without saving a notification log.
 
 ```mermaid
 sequenceDiagram
@@ -533,7 +498,7 @@ sequenceDiagram
     Controller->>NotifService: enqueueNotification(request)
     activate NotifService
     
-    Note over NotifService: Check for duplicate<br/>using requestId
+    Note over NotifService: Look up a previously logged requestId
     NotifService->>Repo: findByRequestId(requestId)
     Repo-->>NotifService: Optional<NotificationLog>
     
@@ -582,7 +547,7 @@ sequenceDiagram
 ---
 
 ### 3. Factory Pattern & Provider Architecture
-Demonstrates how the factory pattern enables flexible, extensible multi-provider/multi-channel support:
+Shows registered channel providers. Only SMS currently has more than one provider.
 
 ```mermaid
 graph LR
@@ -598,7 +563,7 @@ graph LR
     end
     
     subgraph "Provider Selection & Factory"
-        DIR["Request specifies<br/>Channel & Provider"]
+        DIR["Request specifies<br/>Channel"]
         PSS["ProviderSelectionService<br/>Fetches config from cache"]
         PF["<b>ProviderFactory</b><br/>Maps: Channel + Provider<br/>→ NotificationProviderService"]
         
@@ -608,20 +573,18 @@ graph LR
     
     subgraph "Email Providers"
         AWSE["AWS SES<br/>AwsEmailProviderService"]
-        PME["Postmark<br/>PostmarkEmailProviderService"]
         PF -->|AWS_SES| AWSE
-        PF -->|POSTMARK| PME
     end
     
     subgraph "SMS Providers"
         AWSS["AWS SNS<br/>AwsSmsProviderService"]
         TWSMS["Twilio SMS<br/>TwilioSmsProviderService"]
         PF -->|AWS_SNS| AWSS
-        PF -->|TWILIO| TWSMS
+        PF -->|TWILIO_SMS| TWSMS
     end
     
     subgraph "WhatsApp Providers"
-        TWWA["Twilio WhatsApp<br/>TwilioWhatsAppProviderService"]
+        TWWA["Twilio WhatsApp text<br/>TwilioWhatsAppProviderService"]
         PF -->|TWILIO_WHATSAPP| TWWA
     end
     
@@ -651,14 +614,14 @@ graph TB
     end
     
     subgraph "Request & Response Models"
-        REQ["NotificationRequest<br/>- channel<br/>- requestId<br/>- recipient<br/>- content"]
-        RESP["NotificationResponse<br/>- notificationId<br/>- status"]
-        STATUS["NotificationStatus<br/>- notificationId<br/>- deliveryStatus<br/>- timestamp"]
+        REQ["NotificationRequest<br/>- requestId<br/>- userId<br/>- type<br/>- channel<br/>- data"]
+        RESP["NotificationResponse<br/>- id<br/>- status"]
+        STATUS["NotificationStatus<br/>- status"]
         USER["UserNotification<br/>- userId<br/>- notifications[]"]
     end
     
     subgraph "Return Values"
-        GR["GenericResponse<T><br/>- success: boolean<br/>- data: T<br/>- error: String"]
+        GR["GenericResponse<T><br/>- data: T<br/>- error: GenericError"]
     end
     
     Client -->|POST| EP1
@@ -683,80 +646,67 @@ graph TB
 
 ---
 
-### 5. Database Schema - Entity Relationships
-Shows the relationships between core entities and their properties:
+### 5. Database Entities
+The current JPA entities have no declared relationships; fields shown below match the entity classes.
 
 ```mermaid
 erDiagram
-    NOTIFICATION_LOG ||--o{ USER : "belongs_to"
-    NOTIFICATION_LOG ||--o{ NOTIFICATION_TEMPLATE : "uses"
-    CONFIG ||--|  CONFIG_KEY : "references"
     NOTIFICATION_LOG {
         bigint id PK
-        string notification_id UK
-        string request_id UK
-        bigint user_id FK
+        string request_id
+        string notification_id
+        bigint user_id
+        string event_id
+        string type
         string channel
         string provider
-        string recipient
-        string subject
-        string body
+        string provider_notification_id
         string state
-        string error_message
         timestamp created_at
         timestamp updated_at
     }
     USER {
         bigint id PK
-        string email UK
-        string phone UK
         string name
-        boolean active
-        timestamp created_at
     }
     NOTIFICATION_TEMPLATE {
         bigint id PK
-        string template_name UK
+        string type
         string channel
         string subject
-        string body
-        text template_content
-        string status
-        timestamp created_at
-    }
-    CONFIG {
-        bigint id PK
-        string config_key UK
-        text config_value
-        string description
+        string body_template
         timestamp created_at
         timestamp updated_at
     }
-    CONFIG_KEY {
-        string key_name PK
-        string description
+    CONFIG {
+        bigint id PK
+        string group
+        string key
+        string value
+        timestamp created_at
+        timestamp updated_at
     }
 ```
 
 ---
 
 ### 6. Request Processing Flow - Deduplication & Fallback
-Detailed flowchart showing the complete request handling logic including duplicate detection and provider fallback:
+The current flow checks for a previously logged request, then sends synchronously. Only successful sends are persisted; this check is not atomic.
 
 ```mermaid
 flowchart TD
     A["Incoming Notification Request"]
     A --> B["Extract requestId from Request"]
-    B --> C{Check if requestId<br/>already processed?}
+    B --> C{Matching successful log<br/>exists for requestId?}
     
-    C -->|Yes - Duplicate Found| D["Return Cached Response"]
-    D --> E["Prevent Duplicate Send"]
+    C -->|Yes| D["Return stored id and state"]
+    D --> E["Do not send again"]
     
     C -->|No - New Request| F["Determine Notification Channel"]
-    F --> G{Valid Channel?}
+    F --> G{Channel present?}
     
-    G -->|No| H["Throw ValidationException"]
-    H --> I["Return FAILURE Status"]
+    G -->|No| H["Service catches exception"]
+    H --> I["Return FAILURE with null id"]
     
     G -->|Yes| J["Get ChannelFactory"]
     J --> K["Get Channel Service<br/>Email/SMS/WhatsApp"]
@@ -767,19 +717,18 @@ flowchart TD
     N --> O["Try First Provider"]
     O --> P{Success?}
     
-    P -->|Yes| Q["Return Success Result"]
-    Q --> R["Log Notification"]
-    R --> S["Save to Database"]
+    P -->|Yes| Q["Log successful send"]
+    Q --> R["Save NotificationLog"]
+    R --> S["Return SUCCESS"]
     
     P -->|No| T{More Providers?}
     T -->|Yes| U["Try Next Provider<br/>in Fallback"]
     U --> O
     
     T -->|No| V["All Providers Failed"]
-    V --> W["Return FAILURE Status"]
-    W --> R
+    V --> W["Return FAILURE with null id<br/>No log is saved"]
     
-    S --> X["Return NotificationResponse<br/>with notificationId"]
+    S --> X["Return NotificationResponse<br/>with id"]
     W --> X
     E --> X
     I --> X
@@ -897,12 +846,12 @@ graph TB
 
 ## �🗄️ Database Schema
 
-All entities extend `BaseEntity` which provides audit fields (`createdAt`, `updatedAt`).
+`NotificationLog`, `NotificationTemplate`, and `ConfigEntity` extend `BaseEntity` and have `createdAt`/`updatedAt` fields. `User` does not extend it.
 
 ### User Entity
 ```java
 @Entity
-public class User extends BaseEntity {
+public class User {
     private Long id;
     private String name;
 }
@@ -914,18 +863,18 @@ Stores user information for tracking notification recipients.
 @Entity
 public class NotificationLog extends BaseEntity {
     private Long id;
-    private String requestId;              // Unique identifier for deduplication
+    private String requestId;              // Looked up for sequential deduplication; no unique constraint
     private String notificationId;         // UUID generated for each notification
     private Long userId;                   // Recipient user
     private String eventId;                // Business event identifier
-    private String type;                   // DIRECT_CONTENT (TEMPLATE_BASED coming soon)
+    private String type;                   // DIRECT_CONTENT or TEMPLATE_BASED enum value
     private String channel;                // EMAIL, SMS, or WHATSAPP
-    private String provider;               // AWS_SES, TWILIO_SMS, POSTMARK, etc.
+    private String provider;               // Successful provider used
     private String providerNotificationId; // Provider's response ID for tracking
-    private String state;                  // SUCCESS, FAILURE, PENDING
+    private String state;                  // Persisted successful result; failures are not logged by the send flow
 }
 ```
-Core entity tracking all notification attempts, outcomes, and provider information.
+Core entity for successful notification results. Failed provider sends are not persisted.
 
 ### NotificationTemplate Entity
 ```java
@@ -938,18 +887,17 @@ public class NotificationTemplate extends BaseEntity {
     private String bodyTemplate; // Template body with placeholders: {{userName}}, {{link}}, etc.
 }
 ```
-⚠️ **Note:** Template-based notifications are currently planned for future implementation. This entity structure is prepared for the feature.
+⚠️ **Not implemented yet:** the entity exists, but there is no template lookup or rendering flow; `TEMPLATE_BASED` requests are not implemented.
 
 ### ConfigEntity (Configuration)
 ```java
 @Entity
-@Table(name = "config")
 public class ConfigEntity extends BaseEntity {
     private Long id;
     @Column(name = "`group`")
-    private String group;        // Configuration group (EMAIL, SMS, WHATSAPP)
+    private String group;        // notification.providers
     @Column(name = "`key`")
-    private String key;          // Configuration key
+    private String key;          // email, sms, or whatsapp
     private String value;        // Configuration value (often in JSON format)
 }
 ```
@@ -963,24 +911,19 @@ public class BaseEntity {
     private LocalDateTime updatedAt;    // Automatic timestamp of last update
 }
 ```
-Provides audit fields for all entities.
+Provides audit fields for entities that extend it.
 
 ### Configuration Storage Example
 ```json
 {
-  "group": "CHANNEL_PROVIDERS",
-  "key": "EMAIL",
+  "group": "notification.providers",
+  "key": "email",
   "value": {
     "providers": [
       {
-        "name": "AWS_SES",
+        "provider": "AWS_SES",
         "enabled": true,
         "rank": 1
-      },
-      {
-        "name": "POSTMARK",
-        "enabled": true,
-        "rank": 2
       }
     ]
   }
@@ -989,21 +932,19 @@ Provides audit fields for all entities.
 
 ## 📊 Request Processing Flow
 
-The complete request lifecycle from API entry to delivery:
+Current synchronous request flow:
 
 ```
 1. Receive Notification Request
    POST /notifications/send
    ↓
-2. Validate Request Payload
-   ├─ Check required fields
-   ├─ Validate channel is supported
-   └─ Validate notification type
+2. Read the requested channel
+   └─ A missing channel returns a FAILURE response with a null id
    ↓
-3. Check Request Deduplication
-   └─→ Query NotificationLog by requestId
-       ├─ If found → Return existing notificationId (idempotent)
-       └─ If not found → Continue
+3. Check for an existing successful log by requestId
+   └─→ Query NotificationLog by requestId (not an atomic claim)
+       ├─ If found → Return its id and state
+       └─ If not found → Continue; failures are not saved and can be retried
    ↓
 4. Route to Appropriate Channel
    └─→ Use ChannelFactory to get channel implementation
@@ -1018,33 +959,21 @@ The complete request lifecycle from API entry to delivery:
    └─ Return ranked provider list
    ↓
 6. Attempt Notification Delivery
-   ├─ Try Primary Provider (Rank 1)
-   │  ├─ Success → Send notification, capture provider's response ID
-   │  └─ Failure → Attempt Fallback Provider
-   │
-   ├─ Try Secondary Provider (Rank 2)
-   │  ├─ Success → Send notification, capture provider's response ID
-   │  └─ Failure → Continue fallback chain
-   │
-   └─ If All Providers Fail → Log failure and return error
+   ├─ Try enabled providers in configured rank order
+   ├─ Only SMS currently has a second registered provider
+   └─ If all providers fail, return FAILURE with a null id; no log is saved
    ↓
-7. Log Notification Attempt
-   ├─ Create NotificationLog entry with:
-   │  ├─ requestId (for deduplication)
-   │  ├─ notificationId (UUID, unique identifier)
-   │  ├─ userId (recipient)
-   │  ├─ channel (EMAIL, SMS, WHATSAPP)
-   │  ├─ provider (which service succeeded)
-   │  ├─ providerNotificationId (external reference)
-   │  └─ state (SUCCESS, FAILURE, PENDING)
+7. Log a successful send
+   ├─ Create NotificationLog with requestId, notificationId, userId,
+   │  channel, provider, provider response ID, and SUCCESS state
    ↓
 8. Return Response
    {
-     "success": true,
      "data": {
-       "notificationId": "550e8400-e29b-41d4-a716-446655440000",
+       "id": "550e8400-e29b-41d4-a716-446655440000",
        "status": "SUCCESS"
-     }
+     },
+     "error": null
    }
 ```
 
@@ -1052,23 +981,7 @@ The complete request lifecycle from API entry to delivery:
 
 ## 📝 Logging & Monitoring
 
-### Comprehensive Logging Strategy
-The application uses **SLF4J with Logback** for structured logging:
-
-- **Request-Level Logging:** Track incoming requests and their parameters
-- **Provider-Level Logging:** Monitor each provider's performance and failures
-- **Error Logging:** Capture exceptions with full stack traces
-- **Contextual Logging:** Log via `LogContextKey` enumeration for structured context
-- **Audit Trail:** Complete history in `NotificationLog` table for compliance
-
-### Example Log Output
-```
-2026-03-03 10:30:00.123 INFO  [NotificationService] Received notification request: requestId=sms-001
-2026-03-03 10:30:00.125 DEBUG [NotificationService] De-duplication check: requestId=sms-001 not found
-2026-03-03 10:30:00.130 INFO  [ProviderSelectionService] Selected providers for SMS: [TWILIO (rank 1), AWS_SNS (rank 2)]
-2026-03-03 10:30:00.500 INFO  [TwilioSmsProviderService] Successfully sent SMS via Twilio. Message: <message-id>
-2026-03-03 10:30:00.502 INFO  [NotificationLogService] Logged notification: notificationId=550e8400...
-```
+The application uses SLF4J logging. Channel and provider values are added to MDC by the send path. Failed sends are logged by provider services but are not stored in `NotificationLog`; there is no request-level correlation ID or custom structured logging configuration.
 
 ---
 
@@ -1090,7 +1003,7 @@ This provides:
 - Complete endpoint documentation
 - Request/response schema definitions
 - Try-it-out functionality for testing
-- Authentication requirements
+- Authentication is not configured in this application
 - Error responses and status codes
 
 ---
@@ -1101,26 +1014,31 @@ This provides:
 Edit `application.properties`:
 ```properties
 spring.datasource.url=jdbc:mysql://localhost:3306/notification_db
-spring.datasource.username=root
-spring.datasource.password=secure_password
+spring.datasource.username=${DB_USERNAME}
+spring.datasource.password=${DB_PASSWORD}
 spring.jpa.hibernate.ddl-auto=update
 spring.jpa.show-sql=false
-spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQL8Dialect
 ```
 
 ### AWS SES Configuration
 ```properties
-aws.region=us-east-1
-aws.ses.access-key=YOUR_ACCESS_KEY
-aws.ses.secret-key=YOUR_SECRET_KEY
+aws.ses.region=us-east-1
+aws.ses.access-key=${AWS_ACCESS_KEY}
+aws.ses.secret-key=${AWS_SECRET_KEY}
+aws.sns.region=us-east-1
+aws.sns.access-key=${AWS_ACCESS_KEY}
+aws.sns.secret-key=${AWS_SECRET_KEY}
 ```
 
 ### Twilio Configuration
 ```properties
-twilio.account-sid=YOUR_ACCOUNT_SID
-twilio.auth-token=YOUR_AUTH_TOKEN
-twilio.phone-number=+1234567890
+twilio.account-sid=${TWILIO_ACCOUNT_SID}
+twilio.auth-token=${TWILIO_AUTH_TOKEN}
+twilio.sms-from-number=${TWILIO_SMS_FROM_NUMBER}
+twilio.whatsapp-from-number=${TWILIO_WHATSAPP_FROM_NUMBER}
 ```
+
+Set `aws.ses.from-email` in `application.properties` to an address verified for the configured SES account; its checked-in value is a placeholder.
 
 ---
 
@@ -1129,44 +1047,23 @@ twilio.phone-number=+1234567890
 ### Exception Hierarchy
 - **AbstractException** - Base exception class
 - **ValidationException** - Invalid request parameters
-- **ResourceNotFoundException** - Template or config not found
-- **ProviderException** - Third-party provider errors
+- **ResourceNotFoundException** - Notification not found
 - **GlobalExceptionsHandler** - Centralized exception handling
 
 ### Example Error Responses
 
-**400 Bad Request - Missing Required Field:**
+Exceptions handled outside the send method use `{"data":null,"error":{"code":...,"message":"..."}}`. For example, an unknown notification status ID returns 404:
 ```json
 {
-  "success": false,
+  "data": null,
   "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "Missing required field: userId"
+    "code": 404,
+    "message": "Notification with notificationId ... does not exist"
   }
 }
 ```
 
-**404 Not Found - Template Not Found:**
-```json
-{
-  "success": false,
-  "error": {
-    "code": "RESOURCE_NOT_FOUND",
-    "message": "Template with ID 'welcome_email' not found"
-  }
-}
-```
-
-**500 Internal Server Error - All Providers Failed:**
-```json
-{
-  "success": false,
-  "error": {
-    "code": "DELIVERY_FAILED",
-    "message": "Failed to send notification through all configured providers"
-  }
-}
-```
+Provider-send failures currently return HTTP 200 with a `NotificationResponse` whose status is `FAILURE` and id is null.
 
 ---
 
@@ -1223,10 +1120,10 @@ mvn spring-boot:run
    - Pre-warm cache on startup
    - Monitor provider latencies
 
-3. **Async Processing (Future):**
-   - Integrate Kafka for asynchronous notification sending
-   - Decouple API response from actual delivery
-   - Implement retry mechanisms for failed deliveries
+3. **Async Processing (not implemented yet):**
+   - Kafka-based asynchronous notification sending
+   - Decoupling the API response from delivery
+   - Retries for failed deliveries
 
 ---
 
@@ -1301,7 +1198,7 @@ This project is for educational and portfolio purposes.
 
 ## 👤 Author
 
-**Amandeep Singh**  
+**Amandeep Kumar**
 Computer Science Graduate | Backend Developer | Microservices Enthusiast
 
 
@@ -1318,11 +1215,11 @@ For questions or issues, please:
 
 ## 🎯 Future Roadmap & Improvements
 
-- [ ] **Template-Based Notifications** - Pre-configured templates with dynamic variable substitution
-- [ ] **Kafka Integration** - Asynchronous notification processing
+- [ ] **Template-Based Notifications** - Not implemented yet
+- [ ] **Kafka Integration** - Asynchronous notification processing; not implemented yet
 - [ ] **WebSocket Support** - Real-time notification delivery status
 - [ ] **Rate Limiting** - Per-user and per-provider rate limiting
-- [ ] **Retry Mechanism** - Configurable retry policies with exponential backoff
+- [ ] **Retry Mechanism** - Exponential-backoff retries are not implemented yet
 - [ ] **Webhook Integration** - Provider webhooks for delivery confirmations
 - [ ] **Notification Preferences** - User opt-in/opt-out per channel
 - [ ] **A/B Testing** - Provider performance comparison framework
