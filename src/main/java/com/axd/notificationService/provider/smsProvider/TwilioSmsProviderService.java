@@ -1,5 +1,6 @@
 package com.axd.notificationService.provider.smsProvider;
 
+import com.axd.notificationService.config.TwilioConfig;
 import com.axd.notificationService.constants.AppConstants;
 import com.axd.notificationService.enums.LogContextKey;
 import com.axd.notificationService.enums.NotificationProvider;
@@ -12,17 +13,17 @@ import com.twilio.exception.ApiException;
 import com.twilio.rest.api.v2010.Account;
 import com.twilio.rest.api.v2010.account.Message;
 import com.twilio.type.PhoneNumber;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class TwilioSmsProviderService implements NotificationProviderService {
 
-    @Value("${twilio.phone-number}")
-    private String fromNumber;
+    private final TwilioConfig twilioConfig;
 
     @Override
     public NotificationSendResult send(NotificationRequest request) {
@@ -78,7 +79,7 @@ public class TwilioSmsProviderService implements NotificationProviderService {
     private String sendSms(String phoneNumber, String messageBody) {
         Message message = Message.creator(
                 new PhoneNumber(phoneNumber),
-                new PhoneNumber(fromNumber),
+                new PhoneNumber(twilioConfig.getSmsFromNumber()),
                 messageBody
         ).create();
 
