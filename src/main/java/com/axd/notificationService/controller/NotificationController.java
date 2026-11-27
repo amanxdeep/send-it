@@ -8,6 +8,7 @@ import com.axd.notificationService.model.dto.response.NotificationResponse;
 import com.axd.notificationService.model.dto.response.NotificationStatus;
 import com.axd.notificationService.model.dto.response.UserNotification;
 import com.axd.notificationService.service.NotificationService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,7 +24,7 @@ public class NotificationController {
      * Trigger a new notification.
      */
     @PostMapping(ControllerConstants.SEND)
-    public GenericResponse<NotificationResponse> sendNotification(@RequestBody NotificationRequest request) {
+    public GenericResponse<NotificationResponse> sendNotification(@Valid @RequestBody NotificationRequest request) {
         NotificationResponse notificationResponse = notificationService.enqueueNotification(request);
         return GenericResponse.buildSuccess(notificationResponse);
     }
