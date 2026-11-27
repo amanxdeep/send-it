@@ -4,6 +4,13 @@ import jakarta.persistence.*;
 import lombok.Data;
 
 @Entity
+@Table(
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_notification_log_request_id",
+                columnNames = "request_id"
+        ),
+        indexes = @Index(name = "idx_notification_log_user_id", columnList = "user_id")
+)
 @Data
 public class NotificationLog extends BaseEntity {
     @Id
@@ -19,5 +26,7 @@ public class NotificationLog extends BaseEntity {
     private String provider;
     private String providerNotificationId;
     private String state;
+    @Column(length = 2000)
+    private String errorMessage;
 
 }

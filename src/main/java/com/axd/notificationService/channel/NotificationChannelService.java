@@ -6,7 +6,7 @@ import com.axd.notificationService.model.dto.request.NotificationRequest;
 import com.axd.notificationService.model.dto.response.NotificationSendResult;
 
 public interface NotificationChannelService {
-    NotificationSendResult send(NotificationRequest request);
+    NotificationSendResult send(NotificationRequest request, String notificationId);
 
     NotificationChannel getChannelType();
 

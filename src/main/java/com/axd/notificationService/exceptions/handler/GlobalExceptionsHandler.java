@@ -1,6 +1,8 @@
 package com.axd.notificationService.exceptions.handler;
 
 import com.axd.notificationService.exceptions.ResourceNotFoundException;
+import com.axd.notificationService.exceptions.NotificationDeliveryException;
+import com.axd.notificationService.exceptions.NotificationInProgressException;
 import com.axd.notificationService.exceptions.ValidationException;
 import com.axd.notificationService.model.dto.response.GenericError;
 import com.axd.notificationService.model.dto.response.GenericResponse;
@@ -9,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 
 @Slf4j
 @RestControllerAdvice
@@ -36,6 +39,36 @@ public class GlobalExceptionsHandler {
         HttpStatus status = HttpStatus.valueOf(ex.getStatusCode());
         
         return buildErrorResponse(status, ex.getMessage());
+    }
+
+    @ExceptionHandler(NotificationInProgressException.class)
+    public ResponseEntity<GenericResponse<Object>> handleNotificationInProgressException(
+            NotificationInProgressException ex) {
+        GenericError error = new GenericError();
+        error.setCode(HttpStatus.CONFLICT.value());
+        error.setMessage(ex.getMessage());
+        error.setNotificationId(ex.getNotificationId());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(GenericResponse.buildFailure(error));
+    }
+
+    @ExceptionHandler(NotificationDeliveryException.class)
+    public ResponseEntity<GenericResponse<Object>> handleNotificationDeliveryException(
+            NotificationDeliveryException ex) {
+        GenericError error = new GenericError();
+        error.setCode(HttpStatus.BAD_GATEWAY.value());
+        error.setMessage(ex.getMessage());
+        error.setNotificationId(ex.getNotificationId());
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(GenericResponse.buildFailure(error));
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<GenericResponse<Object>> handleMethodArgumentNotValidException(
+            MethodArgumentNotValidException ex) {
+        String message = ex.getBindingResult().getFieldErrors().stream()
+                .map(error -> error.getDefaultMessage())
+                .findFirst()
+                .orElse("Request validation failed");
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, message);
     }
 
     /**
