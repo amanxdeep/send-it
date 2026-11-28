@@ -77,7 +77,9 @@ cd send-it
 
 ### 2️⃣ Configure Environment
 
-Set the variables listed in [`.env.example`](.env.example) in the process environment before starting the application. Spring Boot does not load `.env` files automatically; `.env.example` contains placeholders only.
+Set the variables listed in [`.env.example`](.env.example) in the process environment before starting the application. Spring Boot does not load `.env` files automatically; `.env.example` contains placeholders only. Set `API_KEY` to a long, random value and send it as the `X-API-Key` header. The notification APIs, Actuator, and Swagger endpoints require this key. Configure browser origins with the comma-separated `CORS_ALLOWED_ORIGINS` variable; it is empty by default.
+
+The API key is shared by all clients. It prevents anonymous access but does not restrict a client to its own notification history; anyone holding the key can query any `userId`. Use it for trusted server-to-server access only.
 
 ```properties
 spring.datasource.url=jdbc:mysql://localhost:3306/notification_db
@@ -128,13 +130,14 @@ The application will start on: `http://localhost:8080/notification-service`
 
 Check application health:
 ```bash
-curl http://localhost:8080/notification-service/actuator/health
+curl -H "X-API-Key: $API_KEY" http://localhost:8080/notification-service/actuator/health
 ```
 
 Access Swagger API Documentation:
 ```
 http://localhost:8080/notification-service/swagger-ui.html
 ```
+The Swagger UI and API docs endpoints also require the `X-API-Key` header.
 
 ---
 
