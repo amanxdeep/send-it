@@ -30,8 +30,8 @@ public class NotificationController {
     }
 
     /**
-     * GET /notifications/user/{id}
-     * Fetch recent notifications for a user.
+     * GET /notifications/user/{userId}
+     * Fetch the persisted notification history for a user.
      */
     @GetMapping(ControllerConstants.USER_USER_ID)
     public GenericResponse<UserNotification> getUserNotifications(@PathVariable Long userId) {
@@ -40,8 +40,8 @@ public class NotificationController {
     }
 
     /**
-     * GET /notifications/status/{id}
-     * Check the delivery status of a specific notification.
+     * GET /notifications/status/{notificationId}
+     * Return the stored provider result; this is not a delivery receipt.
      */
     @GetMapping(ControllerConstants.STATUS_NOTIFICATION_ID)
     public GenericResponse<NotificationStatus> getStatus(@PathVariable String notificationId) {
