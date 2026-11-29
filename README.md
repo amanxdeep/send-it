@@ -165,6 +165,14 @@ Send a notification via specified channel with direct content.
 }
 ```
 
+Send it with the API key configured in your environment:
+```bash
+curl -X POST http://localhost:8080/notification-service/notifications/send \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"requestId":"req-unique-67890","userId":2,"type":"DIRECT_CONTENT","channel":"SMS","data":{"receiverPhoneNumber":"+15555550100","message":"Your verification code is: 123456"}}'
+```
+
 **Response (200 OK):** The response DTO uses `id`, not `notificationId`; the wrapper contains `data` and `error`.
 ```json
 {
@@ -1005,8 +1013,9 @@ http://localhost:8080/notification-service/v3/api-docs
 This provides:
 - Complete endpoint documentation
 - Request/response schema definitions
-- Try-it-out functionality for testing
-- Authentication is not configured in this application
+- Interactive endpoint documentation
+- All endpoints, including Swagger UI and the OpenAPI specification, require the `X-API-Key` header
+- The OpenAPI definition does not declare an API-key security scheme, so Swagger UI does not automatically attach the header to Try-it-out requests
 - Error responses and status codes
 
 ---
@@ -1236,5 +1245,5 @@ For questions or issues, please:
 
 ---
 
-**Last Updated:** April 2026  
+**Last Updated:** November 2026
 **Current Version:** 0.0.1-SNAPSHOT
