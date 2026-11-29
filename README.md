@@ -29,7 +29,7 @@ The service exposes a REST API for synchronous notification sending, status look
 - **Direct Content Delivery:** Send custom messages with full control over content
 - **Request Deduplication:** Uses a unique database constraint on `requestId` to claim requests before sending; successful duplicates reuse the result, while in-progress duplicates are rejected
 - **Provider Selection:** Ranked configuration and fallback; only SMS has more than one registered provider
-- **Notification History:** Retrieves persisted successful sends; provider failures are not persisted
+- **Notification History:** Retrieves persisted notification states, including pending and failed requests
 - **User Notification Tracking:** Query notifications by user ID
 - **Status Retrieval:** Retrieves the stored result of the provider send call; it is not a delivery receipt
 
@@ -192,7 +192,7 @@ If all configured providers fail, the endpoint responds with HTTP 502 and the st
 
 **GET** `/notifications/user/{userId}`
 
-Fetch persisted successful notifications for a user. This list is currently unpaged.
+Fetch persisted notification records for a user, including their current status. This list is currently unpaged.
 
 **Response (200 OK):**
 ```json
@@ -346,10 +346,10 @@ notification-service/
 ### 🎯 NotificationService
 The core orchestration service that:
 - Processes incoming notification requests
-- Checks for an existing log by `requestId` before sending; there is no database UNIQUE constraint, so concurrent duplicates can both be sent
+- Claims `requestId` with a unique database constraint before provider calls; reuses prior success, rejects in-progress duplicates, retries failures, and can reclaim stale PENDING claims
 - Routes requests to appropriate channels using `ChannelFactory`
 - Manages notification status and provides user notification retrieval
-- Sends synchronously; provider failures are returned but are not persisted
+- Sends synchronously and persists the final state, including provider failures
 
 ### 📦 NotificationChannelService Interface
 Abstract contract defining:
@@ -376,11 +376,11 @@ Provider management:
 - Sorts providers by configured rank (priority)
 - Attempts configured providers in rank order after a failed result; only SMS currently has a second registered provider
 
-### 📊 NotificationLogService
-- Persists successful notification results with provider metadata
-- Does not persist failed sends or provider-level attempts; PENDING is not created by the current send flow
+### 📊 Notification State and History
+- Stores each request's PENDING state and final SUCCESS or FAILURE result
+- Provider attempts and their outcomes are stored separately in `NotificationAttempt`
 - Tracks provider used and provider-specific notification IDs
-- Enables notification history queries and debugging
+- Enables status lookup and user notification history
 
 ### 💾 ConfigCacheService
 Performance optimization:
@@ -489,7 +489,7 @@ graph TB
 ---
 
 ### 2. Notification Sending - Sequence Diagram
-Successful synchronous request path. Provider failures are returned without saving a notification log.
+Synchronous request path. The notification log is created as PENDING, then updated with the final result; each provider attempt is recorded separately.
 
 ```mermaid
 sequenceDiagram
@@ -500,7 +500,8 @@ sequenceDiagram
     participant Channel as Channel Service<br/>Email/SMS/WhatsApp
     participant ProviderFactory as ProviderFactory
     participant Provider as Provider Service<br/>AWS/Twilio
-    participant LogService as NotificationLogService
+    participant StateService as NotificationRequestStateService
+    participant AttemptService as NotificationAttemptService
     participant Repo as NotificationLogRepository
     participant ExtAPI as External API<br/>AWS/Twilio
     
@@ -540,20 +541,19 @@ sequenceDiagram
         Provider-->>Channel: NotificationSendResult
         deactivate Provider
         
+        Channel->>AttemptService: record(provider attempt)
         Channel-->>NotifService: NotificationSendResult
         deactivate Channel
         
-        NotifService->>LogService: logNotification(request, result)
-        activate LogService
-        LogService->>Repo: save(NotificationLog)
-        Repo-->>LogService: Saved entity
-        deactivate LogService
+        NotifService->>StateService: complete(notificationId, result)
+        StateService->>Repo: Update NotificationLog state
+        Repo-->>StateService: Updated entity
         
-        NotifService-->>Controller: NotificationResponse
+        NotifService-->>Controller: NotificationResponse or delivery error
     end
     
     deactivate NotifService
-    Controller-->>Client: GenericResponse<NotificationResponse>
+    Controller-->>Client: Success response or error response
     deactivate Controller
 ```
 
@@ -730,8 +730,8 @@ flowchart TD
     N --> O["Try First Provider"]
     O --> P{Success?}
     
-    P -->|Yes| Q["Log successful send"]
-    Q --> R["Save NotificationLog"]
+    P -->|Yes| Q["Record successful provider attempt"]
+    Q --> R["Update NotificationLog to SUCCESS"]
     R --> S["Return SUCCESS"]
     
     P -->|No| T{More Providers?}
@@ -739,10 +739,11 @@ flowchart TD
     U --> O
     
     T -->|No| V["All Providers Failed"]
-    V --> W["Return HTTP 502 error<br/>with notificationId"]
+    V --> W["Record FAILURE and update NotificationLog"]
+    W --> Z["Return HTTP 502 error<br/>with notificationId"]
     
     S --> X["Return API response"]
-    W --> X
+    Z --> X
     E --> X
     I --> X
     
@@ -884,10 +885,11 @@ public class NotificationLog extends BaseEntity {
     private String channel;                // EMAIL, SMS, or WHATSAPP
     private String provider;               // Successful provider used
     private String providerNotificationId; // Provider's response ID for tracking
-    private String state;                  // Persisted successful result; failures are not logged by the send flow
+    private String state;                  // PENDING, SUCCESS, or FAILURE
+    private String errorMessage;           // Failure details, when present
 }
 ```
-Core entity for successful notification results. Failed provider sends are not persisted.
+Stores each request's current state and final result. Individual provider attempt outcomes are kept in `NotificationAttempt`.
 
 ### NotificationTemplate Entity
 ```java
@@ -977,9 +979,9 @@ Current synchronous request flow:
    ├─ Only SMS currently has a second registered provider
    └─ If all providers fail, return HTTP 502 with an error response containing notificationId
    ↓
-7. Log a successful send
-   ├─ Create NotificationLog with requestId, notificationId, userId,
-   │  channel, provider, provider response ID, and SUCCESS state
+7. Persist the final result
+   ├─ Update NotificationLog to SUCCESS or FAILURE with provider details
+   └─ Record each provider outcome separately in NotificationAttempt
    ↓
 8. Return Response
    {
@@ -995,7 +997,7 @@ Current synchronous request flow:
 
 ## 📝 Logging & Monitoring
 
-The application uses SLF4J logging. Channel and provider values are added to MDC by the send path. Failed sends are logged by provider services but are not stored in `NotificationLog`; there is no request-level correlation ID or custom structured logging configuration.
+The application uses SLF4J logging. Channel and provider values are added to MDC by the send path. Provider attempt outcomes are stored in `NotificationAttempt`, and the final SUCCESS or FAILURE state is stored in `NotificationLog`; there is no custom structured logging configuration.
 
 ---
 
