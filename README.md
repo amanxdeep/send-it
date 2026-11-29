@@ -184,7 +184,7 @@ curl -X POST http://localhost:8080/notification-service/notifications/send \
 }
 ```
 
-If sending fails, the current endpoint still responds with HTTP 200 and a body containing `{"id":null,"status":"FAILURE"}`; failed sends are not saved.
+If all configured providers fail, the endpoint responds with HTTP 502 and the standard error wrapper, including the `notificationId` for the failed attempt.
 
 ---
 
@@ -717,7 +717,7 @@ flowchart TD
     F --> G{Channel present?}
     
     G -->|No| H["Service catches exception"]
-    H --> I["Return FAILURE with null id"]
+    H --> I["Return HTTP 400 validation error"]
     
     G -->|Yes| J["Get ChannelFactory"]
     J --> K["Get Channel Service<br/>Email/SMS/WhatsApp"]
@@ -737,9 +737,9 @@ flowchart TD
     U --> O
     
     T -->|No| V["All Providers Failed"]
-    V --> W["Return FAILURE with null id<br/>No log is saved"]
+    V --> W["Return HTTP 502 error<br/>with notificationId"]
     
-    S --> X["Return NotificationResponse<br/>with id"]
+    S --> X["Return API response"]
     W --> X
     E --> X
     I --> X
@@ -950,7 +950,7 @@ Current synchronous request flow:
    POST /notifications/send
    ↓
 2. Read the requested channel
-   └─ A missing channel returns a FAILURE response with a null id
+   └─ A missing channel returns HTTP 400 with a validation error
    ↓
 3. Check for an existing successful log by requestId
    └─→ Query NotificationLog by requestId (not an atomic claim)
@@ -972,7 +972,7 @@ Current synchronous request flow:
 6. Attempt Notification Delivery
    ├─ Try enabled providers in configured rank order
    ├─ Only SMS currently has a second registered provider
-   └─ If all providers fail, return FAILURE with a null id; no log is saved
+   └─ If all providers fail, return HTTP 502 with an error response containing notificationId
    ↓
 7. Log a successful send
    ├─ Create NotificationLog with requestId, notificationId, userId,
@@ -1075,7 +1075,7 @@ Exceptions handled outside the send method use `{"data":null,"error":{"code":...
 }
 ```
 
-Provider-send failures currently return HTTP 200 with a `NotificationResponse` whose status is `FAILURE` and id is null.
+Provider-send failures return HTTP 502 with the standard error wrapper and the `notificationId` for the failed attempt. Invalid requests, such as a missing channel, return HTTP 400.
 
 ---
 
