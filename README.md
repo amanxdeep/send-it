@@ -4,7 +4,7 @@ A Spring Boot service that sends direct notifications through Email, SMS, and Wh
 
 ## 🎯 Overview
 
-The service exposes a REST API for synchronous notification sending, status lookup, and user history. Providers are selected from ranked database configuration; only SMS currently has a second registered provider. Request deduplication is a sequential lookup only: there is no database uniqueness constraint or concurrency-safe claim. Successful sends are logged; failed sends are not persisted.
+The service exposes a REST API for synchronous notification sending, status lookup, and user history. Providers are selected from ranked database configuration; only SMS currently has a second registered provider. A unique database constraint on `requestId` provides a claim before sending: successful duplicates reuse the existing result, in-progress duplicates are rejected, and failed or stale pending requests can be retried.
 
 **Project Metadata:**
 - **Group ID:** `com.axd`
@@ -27,7 +27,7 @@ The service exposes a REST API for synchronous notification sending, status look
 
 ### 🚀 Core Capabilities
 - **Direct Content Delivery:** Send custom messages with full control over content
-- **Request Deduplication:** Checks for an existing successful log by `requestId`; not database-unique or safe against concurrent duplicate requests
+- **Request Deduplication:** Uses a unique database constraint on `requestId` to claim requests before sending; successful duplicates reuse the result, while in-progress duplicates are rejected
 - **Provider Selection:** Ranked configuration and fallback; only SMS has more than one registered provider
 - **Notification History:** Retrieves persisted successful sends; provider failures are not persisted
 - **User Notification Tracking:** Query notifications by user ID
@@ -509,13 +509,15 @@ sequenceDiagram
     Controller->>NotifService: enqueueNotification(request)
     activate NotifService
     
-    Note over NotifService: Look up a previously logged requestId
-    NotifService->>Repo: findByRequestId(requestId)
-    Repo-->>NotifService: Optional<NotificationLog>
+    Note over NotifService,Repo: Claim requestId with a unique database constraint before sending
+    NotifService->>Repo: createPending(request, notificationId)
+    Repo-->>NotifService: Claim succeeds or duplicate key
     
-    alt Duplicate Found
+    alt Existing SUCCESS
         NotifService-->>Controller: Return existing response
-    else New Request
+    else Existing active PENDING
+        NotifService-->>Controller: Return HTTP 409
+    else New or reclaimable request
         NotifService->>ChannelFactory: getChannel(NotificationChannel)
         activate ChannelFactory
         ChannelFactory-->>NotifService: NotificationChannelService
@@ -702,7 +704,7 @@ erDiagram
 ---
 
 ### 6. Request Processing Flow - Deduplication & Fallback
-The current flow checks for a previously logged request, then sends synchronously. Only successful sends are persisted; this check is not atomic.
+The service claims each `requestId` in the database before sending synchronously. A successful duplicate returns the stored result; an active duplicate is rejected, and failed or stale pending claims can be retried.
 
 ```mermaid
 flowchart TD
@@ -874,7 +876,7 @@ Stores user information for tracking notification recipients.
 @Entity
 public class NotificationLog extends BaseEntity {
     private Long id;
-    private String requestId;              // Looked up for sequential deduplication; no unique constraint
+    private String requestId;              // Unique claim key for request deduplication
     private String notificationId;         // UUID generated for each notification
     private Long userId;                   // Recipient user
     private String eventId;                // Business event identifier
@@ -952,10 +954,11 @@ Current synchronous request flow:
 2. Read the requested channel
    └─ A missing channel returns HTTP 400 with a validation error
    ↓
-3. Check for an existing successful log by requestId
-   └─→ Query NotificationLog by requestId (not an atomic claim)
-       ├─ If found → Return its id and state
-       └─ If not found → Continue; failures are not saved and can be retried
+3. Claim or reuse the requestId
+   └─→ Claim requestId with a unique database constraint
+       ├─ Existing SUCCESS → Return its id and state
+       ├─ Existing PENDING → Reject as already in progress
+       └─ Existing FAILURE or stale PENDING → Reclaim and retry
    ↓
 4. Route to Appropriate Channel
    └─→ Use ChannelFactory to get channel implementation
